@@ -1,0 +1,7 @@
+build/
+dist/
+*.jks
+*.keystore
+*.pem
+__pycache__/
+.gradle/

@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "name": "SafeFox Built-in Content Protection",
+  "version": "1.0.0",
+  "description": "Internal built-in adult-content subresource and redirect filter for SafeFox.",
+  "incognito": "spanning",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "safefox-filter@internal.safefox",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>",
+    "nativeMessaging",
+    "geckoViewAddons"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "web_accessible_resources": [
+    "blocked.html"
+  ]
+}

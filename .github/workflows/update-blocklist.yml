@@ -1,0 +1,45 @@
+name: Update Signed Adult-Content Blocklist
+
+on:
+  schedule:
+    # Run daily at 03:00 UTC
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-blocklist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SafeFox repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cryptography
+        run: pip install cryptography
+
+      - name: Build and sign NSFW blocklist
+        env:
+          SAFEFOX_BLOCKLIST_PRIVKEY_PEM: ${{ secrets.SAFEFOX_BLOCKLIST_PRIVKEY_PEM }}
+        run: |
+          python3 scripts/build_blocklist.py \
+            --output-dir dist/blocklist \
+            --download-url "https://github.com/${{ github.repository }}/releases/download/blocklist-latest/blocklist.gz"
+
+      - name: Publish signed blocklist to GitHub Release (blocklist-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: blocklist-latest
+          name: SafeFox Signed Blocklist (Latest)
+          draft: false
+          prerelease: false
+          files: |
+            dist/blocklist/blocklist.gz
+            dist/blocklist/manifest.json
+            dist/blocklist/manifest.sig

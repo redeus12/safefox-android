@@ -1,0 +1,152 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+package org.mozilla.fenix.safefox
+
+import android.content.Context
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Core thread-safe, fail-closed adult-content filtering engine for SafeFox.
+ *
+ * Security invariants:
+ * - Always active; exposes NO disable, pause, or bypass API.
+ * - Fail-closed: if uninitialized or if blocklist loading fails, all external
+ *   network requests are blocked until a valid list is loaded.
+ * - Blocks internal browser escape hatches (about:config, chrome://geckoview/content/config.xhtml,
+ *   about:debugging, about:networking).
+ */
+object ContentFilterEngine {
+
+    private data class Snapshot(
+        val initialized: Boolean,
+        val domains: Set<String>,
+        val version: String,
+        val lastUpdatedEpochMs: Long,
+        val source: BlocklistSource,
+    )
+
+    private val state = AtomicReference(
+        Snapshot(
+            initialized = false,
+            domains = emptySet(),
+            version = "uninitialized",
+            lastUpdatedEpochMs = 0L,
+            source = BlocklistSource.FAIL_CLOSED_UNINITIALIZED,
+        ),
+    )
+
+    private val listeners = CopyOnWriteArrayList<(Set<String>, String) -> Unit>()
+
+    /**
+     * Initializes the engine synchronously from verified local storage or APK baseline.
+     * Must be called during Core / Application startup before any tab loads.
+     */
+    fun initialize(context: Context) {
+        val loaded = BlocklistStorage.loadBestAvailable(context.applicationContext)
+        if (loaded != null && loaded.domains.isNotEmpty()) {
+            applySnapshot(
+                domains = loaded.domains,
+                version = loaded.version,
+                lastUpdatedEpochMs = loaded.lastUpdatedEpochMs,
+                source = loaded.source,
+            )
+        }
+        // If loaded == null, engine stays initialized = false -> FAIL-CLOSED!
+    }
+
+    /**
+     * Atomically swaps in a verified domain set (called by BlocklistUpdateWorker or tests).
+     */
+    fun applyVerifiedBlocklist(
+        domains: Set<String>,
+        version: String,
+        lastUpdatedEpochMs: Long,
+        source: BlocklistSource = BlocklistSource.SIGNED_REMOTE_UPDATE,
+    ) {
+        if (domains.isEmpty()) return // Never degrade to empty list
+        applySnapshot(domains, version, lastUpdatedEpochMs, source)
+    }
+
+    /**
+     * Primary synchronous Layer 1 check called by Fenix's AppRequestInterceptor.onLoadRequest().
+     * Returns true if the request MUST be blocked.
+     */
+    fun shouldBlockUrl(rawUri: String?): Boolean {
+        if (rawUri.isNullOrBlank()) return false
+
+        // 1. Unconditionally block internal browser configuration/debug escape hatches
+        if (DomainNormalizer.isBlockedInternalUri(rawUri)) {
+            return true
+        }
+
+        // 2. Allow safe non-network internal schemes (about:blank, moz-extension://, etc.)
+        if (DomainNormalizer.isSafeInternalUri(rawUri)) {
+            return false
+        }
+
+        val snapshot = state.get()
+        // 3. Fail-closed: if blocklist is not initialized, deny external network loads
+        if (!snapshot.initialized || snapshot.domains.isEmpty()) {
+            return true
+        }
+
+        // 4. Normalize host and perform suffix lookup
+        val host = DomainNormalizer.extractNormalizedHost(rawUri) ?: return false
+        return DomainNormalizer.isDomainBlocked(host, snapshot.domains)
+    }
+
+    /**
+     * Returns read-only protection status for the Settings -> Adult Content Protection screen.
+     */
+    fun getStatus(): ProtectionStatus {
+        val s = state.get()
+        return ProtectionStatus(
+            isActive = true,
+            isFailClosed = !s.initialized || s.domains.isEmpty(),
+            blockedDomainCount = s.domains.size,
+            blocklistVersion = s.version,
+            lastSuccessfulUpdateEpochMs = s.lastUpdatedEpochMs,
+            source = s.source,
+        )
+    }
+
+    /**
+     * Returns current domain set for syncing to the Layer 2 Built-in WebExtension.
+     */
+    fun getActiveDomainsSnapshot(): Pair<Set<String>, String> {
+        val s = state.get()
+        return Pair(s.domains, s.version)
+    }
+
+    fun addUpdateListener(listener: (Set<String>, String) -> Unit) {
+        listeners.add(listener)
+    }
+
+    private fun applySnapshot(
+        domains: Set<String>,
+        version: String,
+        lastUpdatedEpochMs: Long,
+        source: BlocklistSource,
+    ) {
+        val immutable = HashSet(domains)
+        state.set(
+            Snapshot(
+                initialized = true,
+                domains = immutable,
+                version = version,
+                lastUpdatedEpochMs = lastUpdatedEpochMs,
+                source = source,
+            ),
+        )
+        listeners.forEach { listener ->
+            try {
+                listener(immutable, version)
+            } catch (_: Exception) {
+                // Keep listeners isolated
+            }
+        }
+    }
+}

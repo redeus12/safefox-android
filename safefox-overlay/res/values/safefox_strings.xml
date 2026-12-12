@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<resources>
+    <string name="safefox_protection_title">Adult Content Protection</string>
+    <string name="safefox_protection_summary">Always active in normal and private browsing</string>
+    <string name="safefox_status_label">Protection Status</string>
+    <string name="safefox_status_active">Active (Always On — Normal &amp; Private Browsing)</string>
+    <string name="safefox_status_fail_closed">Protected (Fail-Closed Safe Mode)</string>
+    <string name="safefox_domain_count_label">Blocked Domains</string>
+    <string name="safefox_version_label">Current Blocklist Version</string>
+    <string name="safefox_last_update_label">Last Successful Update</string>
+    <string name="safefox_last_update_never">Not yet updated</string>
+    <string name="safefox_source_remote">Verified Automatic Update</string>
+    <string name="safefox_source_baseline">Built-in Baseline</string>
+    <string name="safefox_source_uninitialized">Initializing</string>
+    <string name="safefox_explanation_title">How Protection Works</string>
+    <string name="safefox_explanation_body">SafeFox enforces permanent, built-in adult-content filtering across normal browsing, private browsing, and embedded subresources without intercepting HTTPS certificates or affecting official Mozilla Add-ons. Blocklists are stored locally for fast offline protection and updated automatically using cryptographically signed releases.\n\nNote: This protection applies inside SafeFox. An Android browser cannot prevent its own uninstallation, other installed browsers, or system-level device settings.</string>
+</resources>

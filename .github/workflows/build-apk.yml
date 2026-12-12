@@ -1,0 +1,121 @@
+name: Build SafeFox Android APK (Fenix Artifact Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      firefox_ref:
+        description: "Mozilla firefox branch or tag to build against"
+        required: false
+        default: "release"
+      build_release:
+        description: "Also build signed Release APK (requires keystore secrets)"
+        type: boolean
+        default: false
+  push:
+    branches: ["main"]
+    paths:
+      - "safefox-overlay/**"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SafeFox repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Run standalone SafeFox security & crypto verification tests
+        run: |
+          mkdir -p build/test-classes
+          javac -d build/test-classes tests/SafeFoxCoreVerification.java
+          java -cp build/test-classes SafeFoxCoreVerification
+
+  build-apk:
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout SafeFox repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refresh bundled APK baseline blocklist
+        run: |
+          python3 scripts/build_blocklist.py \
+            --output-dir safefox-overlay/assets/safefox \
+            --baseline-mode
+
+      - name: Shallow-clone Mozilla Firefox (Fenix + Android Components)
+        run: |
+          REF="${{ github.event.inputs.firefox_ref || 'release' }}"
+          git clone --depth 1 --branch "$REF" https://github.com/mozilla-firefox/firefox.git ../firefox-src
+
+      - name: Apply SafeFox overlay & Fenix hooks
+        env:
+          SAFEFOX_BLOCKLIST_PUBKEY_B64: ${{ vars.SAFEFOX_BLOCKLIST_PUBKEY_B64 }}
+          SAFEFOX_UPDATE_BASE_URL: "https://github.com/${{ github.repository }}/releases/download/blocklist-latest"
+        run: |
+          python3 scripts/apply_patches.py --firefox-root ../firefox-src
+
+      - name: Configure Mozilla Artifact Build (No C++ compilation)
+        working-directory: ../firefox-src
+        run: |
+          cat <<'EOF' > mozconfig
+          ac_add_options --enable-application=mobile/android
+          ac_add_options --enable-artifact-builds
+          ac_add_options --target=aarch64-linux-android
+          EOF
+          ./mach bootstrap --no-interactive --application-choice="GeckoView/Firefox for Android Artifact Mode"
+
+      - name: Build SafeFox Debug APK
+        working-directory: ../firefox-src
+        run: |
+          ./mach gradle fenix:assembleDebug
+
+      - name: Decode Release Keystore & Build Signed Release APK (optional)
+        if: ${{ inputs.build_release == true && secrets.SAFEFOX_KEYSTORE_BASE64 != '' }}
+        working-directory: ../firefox-src
+        env:
+          SAFEFOX_KEYSTORE_BASE64: ${{ secrets.SAFEFOX_KEYSTORE_BASE64 }}
+          SAFEFOX_KEYSTORE_PASSWORD: ${{ secrets.SAFEFOX_KEYSTORE_PASSWORD }}
+          SAFEFOX_KEY_ALIAS: ${{ secrets.SAFEFOX_KEY_ALIAS }}
+          SAFEFOX_KEY_PASSWORD: ${{ secrets.SAFEFOX_KEY_PASSWORD }}
+        run: |
+          echo "$SAFEFOX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/safefox-release.jks"
+          export SAFEFOX_KEYSTORE_PATH="$RUNNER_TEMP/safefox-release.jks"
+          ./mach gradle fenix:assembleRelease
+
+      - name: Collect built APKs
+        run: |
+          mkdir -p dist/apks
+          find ../firefox-src -path "*/outputs/apk/*.apk" -o -path "*/outputs/apk/*/*.apk" | while read -r apk; do
+            cp "$apk" dist/apks/
+          done
+          ls -lh dist/apks/
+
+      - name: Upload SafeFox APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SafeFox-APKs
+          path: dist/apks/*.apk
+          retention-days: 30
