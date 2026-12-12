@@ -93,7 +93,7 @@ jobs:
           ./mach gradle fenix:assembleDebug
 
       - name: Decode Release Keystore & Build Signed Release APK (optional)
-        if: ${{ inputs.build_release == true && secrets.SAFEFOX_KEYSTORE_BASE64 != '' }}
+        if: ${{ inputs.build_release == true }}
         working-directory: ../firefox-src
         env:
           SAFEFOX_KEYSTORE_BASE64: ${{ secrets.SAFEFOX_KEYSTORE_BASE64 }}
@@ -101,9 +101,13 @@ jobs:
           SAFEFOX_KEY_ALIAS: ${{ secrets.SAFEFOX_KEY_ALIAS }}
           SAFEFOX_KEY_PASSWORD: ${{ secrets.SAFEFOX_KEY_PASSWORD }}
         run: |
-          echo "$SAFEFOX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/safefox-release.jks"
-          export SAFEFOX_KEYSTORE_PATH="$RUNNER_TEMP/safefox-release.jks"
-          ./mach gradle fenix:assembleRelease
+          if [ -n "$SAFEFOX_KEYSTORE_BASE64" ]; then
+            echo "$SAFEFOX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/safefox-release.jks"
+            export SAFEFOX_KEYSTORE_PATH="$RUNNER_TEMP/safefox-release.jks"
+            ./mach gradle fenix:assembleRelease
+          else
+            echo "SAFEFOX_KEYSTORE_BASE64 secret not set; skipping signed release build."
+          fi
 
       - name: Collect built APKs
         run: |
