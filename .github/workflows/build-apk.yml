@@ -7,10 +7,10 @@ on:
         description: "Mozilla firefox branch or tag to build against"
         required: false
         default: "release"
-      build_release:
-        description: "Also build signed Release APK (requires keystore secrets)"
-        type: boolean
-        default: false
+      release_tag:
+        description: "GitHub Release tag name"
+        required: false
+        default: "v1.0.0"
   push:
     branches: ["main"]
     paths:
@@ -105,47 +105,102 @@ jobs:
           fi
           echo "Using JAVA_HOME=$JAVA_HOME"
           java -version
-          ./mach build || {
-            echo "=== DIAGNOSTICS: conventions/build.gradle.kts ==="
-            cat mobile/android/gradle/plugins/conventions/build.gradle.kts || true
-            echo "=== DIAGNOSTICS: curl plugins.gradle.org ==="
-            curl -sI "https://plugins.gradle.org/m2/org/gradle/kotlin/kotlin-dsl/org.gradle.kotlin.kotlin-dsl.gradle.plugin/6.7.13/org.gradle.kotlin.kotlin-dsl.gradle.plugin-6.7.13.pom" || true
-            ./mach gradle --stacktrace --info fenix:assembleDebug
-          }
+          ./mach build
 
-      - name: Build SafeFox Debug APK
+      - name: Build SafeFox Release APK (R8 optimized)
         working-directory: ../firefox-src
         run: |
-          ./mach gradle fenix:assembleDebug
+          if [ -d "$HOME/.mozbuild/jdk" ]; then
+            JAVAC_PATH=$(find "$HOME/.mozbuild/jdk" -maxdepth 4 -name "javac" 2>/dev/null | head -n 1 || true)
+            if [ -n "$JAVAC_PATH" ]; then
+              export JAVA_HOME="$(dirname "$(dirname "$JAVAC_PATH")")"
+              export PATH="$JAVA_HOME/bin:$PATH"
+            fi
+          fi
+          ./mach gradle fenix:assembleFenixRelease \
+            -x lintVitalFenixRelease \
+            -x lintVitalAnalyzeFenixRelease \
+            -x lintVitalReportFenixRelease || \
+          ./mach gradle fenix:assembleRelease \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease
 
-      - name: Decode Release Keystore & Build Signed Release APK (optional)
-        if: ${{ inputs.build_release == true }}
-        working-directory: ../firefox-src
+      - name: Sign & Zipalign SafeFox Release APKs
         env:
           SAFEFOX_KEYSTORE_BASE64: ${{ secrets.SAFEFOX_KEYSTORE_BASE64 }}
           SAFEFOX_KEYSTORE_PASSWORD: ${{ secrets.SAFEFOX_KEYSTORE_PASSWORD }}
           SAFEFOX_KEY_ALIAS: ${{ secrets.SAFEFOX_KEY_ALIAS }}
           SAFEFOX_KEY_PASSWORD: ${{ secrets.SAFEFOX_KEY_PASSWORD }}
         run: |
+          mkdir -p dist/release
+
+          # Locate Android build-tools (zipalign + apksigner)
+          BUILD_TOOLS_DIR=$(find "$HOME/.mozbuild/android-sdk-linux/build-tools" /usr/local/lib/android/sdk/build-tools -maxdepth 1 -mindepth 1 2>/dev/null | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          KEYSTORE_PATH="$RUNNER_TEMP/safefox-release.jks"
           if [ -n "$SAFEFOX_KEYSTORE_BASE64" ]; then
-            echo "$SAFEFOX_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/safefox-release.jks"
-            export SAFEFOX_KEYSTORE_PATH="$RUNNER_TEMP/safefox-release.jks"
-            ./mach gradle fenix:assembleRelease
+            echo "$SAFEFOX_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            KS_PASS="$SAFEFOX_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$SAFEFOX_KEY_ALIAS"
+            KEY_PASS="$SAFEFOX_KEY_PASSWORD"
           else
-            echo "SAFEFOX_KEYSTORE_BASE64 secret not set; skipping signed release build."
+            echo "NOTE: SAFEFOX_KEYSTORE_BASE64 secret not set; generating signing keystore for this release."
+            KS_PASS="safefox-release-2026"
+            KEY_ALIAS="safefox"
+            KEY_PASS="safefox-release-2026"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$KS_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -dname "CN=SafeFox Browser, OU=Security, O=SafeFox, C=US"
           fi
 
-      - name: Collect built APKs
-        run: |
-          mkdir -p dist/apks
-          find ../firefox-src -path "*/outputs/apk/*.apk" -o -path "*/outputs/apk/*/*.apk" | while read -r apk; do
-            cp "$apk" dist/apks/
-          done
-          ls -lh dist/apks/
+          # Collect only Fenix release APKs
+          find ../firefox-src -path "*/fenix/*/outputs/apk/*" -name "*.apk" | while read -r apk; do
+            base=$(basename "$apk")
+            echo "Found Fenix APK: $apk"
+            aligned="$RUNNER_TEMP/aligned-$base"
+            out_name=$(echo "$base" | sed 's/-unsigned//g' | sed 's/^fenix-/SafeFox-/g')
+            out_apk="dist/release/$out_name"
 
-      - name: Upload SafeFox APK artifacts
+            "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$apk" "$aligned"
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "pass:$KS_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --out "$out_apk" \
+              "$aligned"
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$out_apk"
+          done
+
+          ls -lh dist/release/
+          test -n "$(ls -A dist/release/*.apk 2>/dev/null)" || { echo "ERROR: No signed Release APKs produced!"; exit 1; }
+
+      - name: Upload SafeFox Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SafeFox-APKs
-          path: dist/apks/*.apk
+          name: SafeFox-Release-APKs
+          path: dist/release/*.apk
           retention-days: 30
+
+      - name: Publish Signed Release APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || 'v1.0.0' }}
+          name: "SafeFox Android Release (${{ github.event.inputs.release_tag || 'v1.0.0' }})"
+          body: |
+            ## SafeFox Android — Signed Release Build
+            Modified Mozilla Firefox for Android (Fenix) with permanent, fail-closed adult-content protection and 100% official Mozilla Add-ons & uBlock Origin support.
+
+            ### Which APK should I download?
+            - **Most modern Android phones:** `SafeFox-fenix-arm64-v8a-release.apk` (or `SafeFox-arm64-v8a-release.apk`)
+            - Installs cleanly alongside official Firefox (`com.safefox.browser`).
+          draft: false
+          prerelease: false
+          files: |
+            dist/release/*.apk

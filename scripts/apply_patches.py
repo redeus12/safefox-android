@@ -110,6 +110,19 @@ if (System.getenv("SAFEFOX_KEYSTORE_PATH")) {
     gradle_file.write_text(text + "\n" + signing_snippet, encoding="utf-8")
     print("  [OK] Configured SafeFox applicationId and release signing in build.gradle")
 
+    # Ensure R8 / ProGuard in Release builds keeps SafeFox reflection targets
+    # (ProtectionInfoFragment from nav_graph.xml, BlocklistUpdateWorker from WorkManager)
+    proguard_file = fenix_app / "proguard-rules.pro"
+    if proguard_file.exists():
+        pg_text = proguard_file.read_text(encoding="utf-8")
+        if "org.mozilla.fenix.safefox" not in pg_text:
+            pg_text += (
+                "\n# SafeFox: keep content filter engine, WorkManager worker, and ProtectionInfoFragment\n"
+                "-keep class org.mozilla.fenix.safefox.** { *; }\n"
+            )
+            proguard_file.write_text(pg_text, encoding="utf-8")
+            print("  [OK] Added R8 keep rules for org.mozilla.fenix.safefox.** in proguard-rules.pro")
+
 
 def patch_app_request_interceptor(fenix_app: Path) -> None:
     target = fenix_app / "src/main/java/org/mozilla/fenix/AppRequestInterceptor.kt"
