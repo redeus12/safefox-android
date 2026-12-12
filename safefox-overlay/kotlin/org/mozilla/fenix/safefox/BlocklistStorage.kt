@@ -27,7 +27,7 @@ object BlocklistStorage {
     private const val ACTIVE_MANIFEST_FILE = "manifest.json"
     private const val ACTIVE_SIG_FILE = "manifest.sig"
 
-    private const val ASSET_BASELINE_LIST = "safefox/baseline.gz"
+    private const val ASSET_BASELINE_LIST = "safefox/baseline.dat"
     private const val ASSET_BASELINE_MANIFEST = "safefox/baseline_manifest.json"
 
     data class LoadedBlocklist(

@@ -73,18 +73,25 @@ def patch_build_gradle(fenix_app: Path) -> None:
         print("  [SKIP] build.gradle already patched for SafeFox")
         return
 
-    # Set distinct applicationId so SafeFox coexists with official Firefox
-    if 'applicationId "org.mozilla.fenix"' in text:
-        text = text.replace('applicationId "org.mozilla.fenix"', 'applicationId "com.safefox.browser"', 1)
-    elif "applicationId = \"org.mozilla.fenix\"" in text:
-        text = text.replace('applicationId = "org.mozilla.fenix"', 'applicationId = "com.safefox.browser"', 1)
-    else:
+    # Set distinct applicationId across ALL buildTypes/flavors so SafeFox coexists with official Firefox
+    text = re.sub(
+        r'applicationId\s*=?\s*"org\.mozilla\.(?:fenix|firefox)(?:\.[a-zA-Z0-9_]+)?"',
+        'applicationId "com.safefox.browser"',
+        text,
+    )
+    if "com.safefox.browser" not in text:
         text = re.sub(
             r'(defaultConfig\s*\{)',
             r'\1\n        applicationId "com.safefox.browser"',
             text,
             count=1,
         )
+    # Override launcher app name cleanly
+    text = re.sub(
+        r'(resValue\s+"string"\s*,\s*"app_name"\s*,\s*)"[^"]*"',
+        r'\1"SafeFox"',
+        text,
+    )
 
     # Append release signing config wired to CI environment variables if keystore provided
     signing_snippet = """
@@ -147,9 +154,9 @@ def patch_app_request_interceptor(fenix_app: Path) -> None:
         "        // SafeFox Layer 1: Mandatory fail-closed adult-content & internal-config filter\n"
         "        if (ContentFilterEngine.shouldBlockUrl(uri)) {\n"
         "            return RequestInterceptor.InterceptionResponse.Content(\n"
-        "                data = BlockedPageGenerator.buildHtml(),\n"
+        "                data = BlockedPageGenerator.buildBase64Html(),\n"
         "                mimeType = \"text/html\",\n"
-        "                encoding = \"UTF-8\",\n"
+        "                encoding = \"base64\",\n"
         "            )\n"
         "        }\n"
     )

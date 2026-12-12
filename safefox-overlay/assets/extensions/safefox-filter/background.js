@@ -49,8 +49,9 @@ function normalizeHost(rawUrl) {
 function isHostBlocked(host) {
   if (!host) return false;
   if (!isSynced || activeDomains.size === 0) {
-    // Fail-closed until native Kotlin engine completes initial sync
-    return true;
+    // Layer 1 (Kotlin AppRequestInterceptor) already enforces fail-closed on all navigations.
+    // Avoid breaking normal site subresources while initial Native Messaging sync completes.
+    return false;
   }
   if (activeDomains.has(host)) return true;
   let dotIdx = host.indexOf(".");

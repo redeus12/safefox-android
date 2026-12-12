@@ -209,7 +209,7 @@ public final class SafeFoxCoreVerification {
                 gz.write(starter.getBytes(StandardCharsets.UTF_8));
             }
             byte[] gzBytes = baos.toByteArray();
-            Files.write(dir.resolve("baseline.gz"), gzBytes);
+            Files.write(dir.resolve("baseline.dat"), gzBytes);
 
             String sha = sha256Hex(gzBytes);
             String manifest = "{\n"

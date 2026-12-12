@@ -115,7 +115,7 @@ def main() -> None:
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    list_name = "baseline.gz" if args.baseline_mode else "blocklist.gz"
+    list_name = "baseline.dat" if args.baseline_mode else "blocklist.gz"
     manifest_name = "baseline_manifest.json" if args.baseline_mode else "manifest.json"
 
     gz_path = out_dir / list_name

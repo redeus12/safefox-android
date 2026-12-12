@@ -4,8 +4,13 @@
 
 package org.mozilla.fenix.safefox
 
+import android.util.Base64
+import java.nio.charset.StandardCharsets
+
 /**
  * Generates a clean, self-contained HTML blocked page with zero bypass controls.
+ * Returned as Base64 so GeckoView's data: URI loader renders it cleanly without
+ * truncating at CSS '#' characters.
  */
 object BlockedPageGenerator {
 
@@ -22,21 +27,21 @@ object BlockedPageGenerator {
           <style>
             :root {
               color-scheme: light dark;
-              --bg: #f9f9fb;
-              --card: #ffffff;
-              --text: #15141a;
-              --muted: #5b5b66;
-              --accent: #d70022;
-              --border: #e0e0e6;
+              --bg: rgb(249, 249, 251);
+              --card: rgb(255, 255, 255);
+              --text: rgb(21, 20, 26);
+              --muted: rgb(91, 91, 102);
+              --accent: rgb(215, 0, 34);
+              --border: rgb(224, 224, 230);
             }
             @media (prefers-color-scheme: dark) {
               :root {
-                --bg: #1c1b22;
-                --card: #2b2a33;
-                --text: #fbfbfe;
-                --muted: #cfcfd8;
-                --accent: #ff6a75;
-                --border: #42414d;
+                --bg: rgb(28, 27, 34);
+                --card: rgb(43, 42, 51);
+                --text: rgb(251, 251, 254);
+                --muted: rgb(207, 207, 216);
+                --accent: rgb(255, 106, 117);
+                --border: rgb(66, 65, 77);
               }
             }
             * { box-sizing: border-box; }
@@ -71,7 +76,7 @@ object BlockedPageGenerator {
               display: flex;
               align-items: center;
               justify-content: center;
-              font-size: 28px;
+              font-size: 26px;
               font-weight: 700;
             }
             h1 {
@@ -89,11 +94,18 @@ object BlockedPageGenerator {
         </head>
         <body>
           <main class="card" role="main">
-            <div class="icon" aria-hidden="true">&#x1F6E1;</div>
+            <div class="icon" aria-hidden="true">!</div>
             <h1>Website Blocked</h1>
             <p>$BLOCKED_MESSAGE</p>
           </main>
         </body>
         </html>
     """.trimIndent()
+
+    fun buildBase64Html(): String {
+        return Base64.encodeToString(
+            buildHtml().toByteArray(StandardCharsets.UTF_8),
+            Base64.NO_WRAP,
+        )
+    }
 }

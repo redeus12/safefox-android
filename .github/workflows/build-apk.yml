@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "GitHub Release tag name"
         required: false
-        default: "v1.0.1"
+        default: "v1.0.2"
   push:
     branches: ["main"]
     paths:
@@ -191,8 +191,8 @@ jobs:
       - name: Publish Signed Release APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || 'v1.0.1' }}
-          name: "SafeFox Android Release (${{ github.event.inputs.release_tag || 'v1.0.1' }})"
+          tag_name: ${{ github.event.inputs.release_tag || 'v1.0.2' }}
+          name: "SafeFox Android Release (${{ github.event.inputs.release_tag || 'v1.0.2' }})"
           body: |
             ## SafeFox Android — Signed Release Build
             Modified Mozilla Firefox for Android (Fenix) with permanent, fail-closed adult-content protection and 100% official Mozilla Add-ons & uBlock Origin support.
