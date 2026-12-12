@@ -1,0 +1,39 @@
+name: Diagnose v1.0.1 APK Forensics
+
+on:
+  push:
+    paths:
+      - ".github/workflows/diagnose-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download v1.0.1 arm64-v8a APK
+        run: |
+          curl -fSL -o safefox.apk \
+            "https://github.com/${{ github.repository }}/releases/download/v1.0.1/SafeFox-arm64-v8a-release.apk"
+          ls -lh safefox.apk
+
+      - name: Inspect APK structure, manifest, alignment, and signature
+        run: |
+          BUILD_TOOLS=$(find /usr/local/lib/android/sdk/build-tools -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          echo "=== BUILD TOOLS: $BUILD_TOOLS ==="
+
+          echo "=== 1. APKSIGNER VERIFY ==="
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs safefox.apk || true
+
+          echo "=== 2. ZIPALIGN 4KB & 16KB CHECK ==="
+          "$BUILD_TOOLS/zipalign" -c -p 4 safefox.apk && echo "4KB aligned: OK" || echo "4KB aligned: FAIL"
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 safefox.apk && echo "16KB aligned: OK" || echo "16KB aligned: FAIL"
+
+          echo "=== 3. AAPT2 BADGING ==="
+          "$BUILD_TOOLS/aapt2" dump badging safefox.apk | head -n 60
+
+          echo "=== 4. NATIVE LIBS & ASSETS ==="
+          unzip -l safefox.apk | grep -E "lib/|assets/omni|assets/safefox|assets/extensions/safefox"
+
+          echo "=== 5. MANIFEST HARDCODED org.mozilla.fenix / AUTHORITIES / PERMISSIONS ==="
+          "$BUILD_TOOLS/aapt2" dump xmltree safefox.apk --file AndroidManifest.xml \
+            | grep -E "package=|authorities|permission|extractNativeLibs|org\.mozilla\.fenix|com\.safefox" | head -n 120
