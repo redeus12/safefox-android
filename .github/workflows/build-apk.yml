@@ -54,6 +54,12 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
           df -h
 
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -90,7 +96,21 @@ jobs:
       - name: Fetch prebuilt GeckoView artifacts
         working-directory: ../firefox-src
         run: |
-          ./mach build
+          if [ -d "$HOME/.mozbuild/jdk" ]; then
+            MOZ_JDK=$(find "$HOME/.mozbuild/jdk" -maxdepth 2 -name "javac" -exec dirname {} \; | head -n 1 | xargs dirname)
+            if [ -n "$MOZ_JDK" ]; then
+              export JAVA_HOME="$MOZ_JDK"
+              export PATH="$JAVA_HOME/bin:$PATH"
+            fi
+          fi
+          java -version
+          ./mach build || {
+            echo "=== DIAGNOSTICS: conventions/build.gradle.kts ==="
+            cat mobile/android/gradle/plugins/conventions/build.gradle.kts || true
+            echo "=== DIAGNOSTICS: curl plugins.gradle.org ==="
+            curl -sI "https://plugins.gradle.org/m2/org/gradle/kotlin/kotlin-dsl/org.gradle.kotlin.kotlin-dsl.gradle.plugin/6.7.13/org.gradle.kotlin.kotlin-dsl.gradle.plugin-6.7.13.pom" || true
+            ./mach gradle --stacktrace --info fenix:assembleDebug
+          }
 
       - name: Build SafeFox Debug APK
         working-directory: ../firefox-src
