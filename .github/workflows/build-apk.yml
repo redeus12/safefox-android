@@ -105,7 +105,7 @@ jobs:
           fi
           echo "Using JAVA_HOME=$JAVA_HOME"
           java -version
-          ./mach build
+          ./mach build || (sleep 15 && ./mach build)
 
       - name: Build SafeFox Release APK (R8 optimized)
         working-directory: ../firefox-src
