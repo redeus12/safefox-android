@@ -46,8 +46,18 @@ function normalizeHost(rawUrl) {
   }
 }
 
+const EXPLICIT_HOST_SUBSTRINGS = [
+  "porn", "hentai", "xnxx", "xvideos", "xhamster", "redtube", "youporn",
+  "rule34", "nhentai", "hanime", "pornhwa", "manhwa18", "sexarab",
+  "arabsex", "sexalarab", "aflamsex", "fapello", "qamarin", "chaturbate",
+  "stripchat", "bongacams", "onlyfans", "redgifs", "gelbooru", "danbooru",
+];
+
 function isHostBlocked(host) {
   if (!host) return false;
+  for (let i = 0; i < EXPLICIT_HOST_SUBSTRINGS.length; i++) {
+    if (host.includes(EXPLICIT_HOST_SUBSTRINGS[i])) return true;
+  }
   if (!isSynced || activeDomains.size === 0) {
     // Layer 1 (Kotlin AppRequestInterceptor) already enforces fail-closed on all navigations.
     // Avoid breaking normal site subresources while initial Native Messaging sync completes.

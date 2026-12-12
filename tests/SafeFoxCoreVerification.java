@@ -1,6 +1,7 @@
 import java.io.ByteArrayOutputStream;
 import java.net.IDN;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -224,11 +225,60 @@ public final class SafeFoxCoreVerification {
         }
     }
 
+    private static final Set<String> TEST_KEYWORDS = Set.of(
+        "porn", "hentai", "anal", "sex", "rule34", "qamarin",
+        "سكس", "بورن", "هنتاي", "انل", "انال", "اباحي", "اباحيه"
+    );
+
+    private static String normalizeAr(String input) {
+        StringBuilder sb = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char ch = input.charAt(i);
+            if ((ch >= '\u064B' && ch <= '\u065F') || ch == '\u0670' || ch == '\u0640') continue;
+            if (ch == '\u0622' || ch == '\u0623' || ch == '\u0625' || ch == '\u0671') sb.append('\u0627');
+            else if (ch == '\u0629') sb.append('\u0647');
+            else if (ch == '\u0649') sb.append('\u064A');
+            else sb.append(Character.toLowerCase(ch));
+        }
+        return sb.toString();
+    }
+
+    private static boolean hasBlockedToken(String rawUrl) {
+        String decoded = URLDecoder.decode(rawUrl, StandardCharsets.UTF_8);
+        String norm = normalizeAr(decoded);
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < norm.length(); i++) {
+            char c = norm.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                cur.append(c);
+            } else if (cur.length() > 0) {
+                if (TEST_KEYWORDS.contains(cur.toString())) return true;
+                cur.setLength(0);
+            }
+        }
+        return cur.length() > 0 && TEST_KEYWORDS.contains(cur.toString());
+    }
+
+    private static void testArabicAndEnglishSearchBlocking() {
+        assertTrue(hasBlockedToken("https://www.qamarin.com/"), "qamarin.com blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=%D8%B3%D9%83%D8%B3"), "Arabic search 'سكس' blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=%D9%87%D9%86%D8%AA%D8%A7%D9%8A"), "Arabic search 'هنتاي' blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=%D8%A8%D9%88%D8%B1%D9%86"), "Arabic search 'بورن' blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=%D8%A7%D9%86%D9%84"), "Arabic search 'انل' blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=hentai+anime"), "English search 'hentai' blocked");
+        assertTrue(hasBlockedToken("https://www.google.com/search?q=anal+porn"), "English search 'anal porn' blocked");
+        assertTrue(!hasBlockedToken("https://www.google.com/search?q=data+analysis+tutorial"), "Benign 'analysis' allowed (no false positive)");
+        assertTrue(!hasBlockedToken("https://www.google.com/search?q=suez+canal+history"), "Benign 'canal' allowed (no false positive)");
+        assertTrue(!hasBlockedToken("https://en.wikipedia.org/wiki/Essex"), "Benign 'Essex' allowed (no false positive)");
+        assertTrue(!hasBlockedToken("https://addons.mozilla.org/android/addon/ublock-origin/"), "AMO uBlock Origin allowed");
+    }
+
     public static void main(String[] args) throws Exception {
         System.out.println("Running SafeFox Core Verification Tests...");
         testDomainNormalizationAndMatching();
         testInternalEscapeHatches();
         testEd25519Verification();
+        testArabicAndEnglishSearchBlocking();
         generateStarterBaselineIfRequested(args);
         System.out.println("ALL " + passed + " TESTS PASSED.");
     }

@@ -130,7 +130,12 @@ object ContentFilterEngine {
             return true
         }
 
-        // 4. Normalize host and perform suffix lookup
+        // 4. Multilingual explicit search-query, path, and hostname pattern filter (Arabic + English)
+        if (KeywordFilter.shouldBlockUri(rawUri)) {
+            return true
+        }
+
+        // 5. Normalize host and perform domain/subdomain blocklist lookup
         val host = DomainNormalizer.extractNormalizedHost(rawUri) ?: return false
         return DomainNormalizer.isDomainBlocked(host, snapshot.domains)
     }

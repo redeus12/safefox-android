@@ -22,11 +22,17 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_SOURCES = [
-    # HaGeZi NSFW domains list (wildcard/domains format)
+    # HaGeZi NSFW domains list
     "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/nsfw.txt",
     # OISD NSFW domains list
     "https://nsfw.oisd.nl/domainswild2",
+    # StevenBlack Porn hosts (strong hentai & international coverage)
+    "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts",
+    # BlockListProject Porn list
+    "https://blocklistproject.github.io/Lists/porn.txt",
 ]
+
+CUSTOM_DOMAINS_FILE = Path(__file__).resolve().parent / "custom_domains.txt"
 
 DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 
@@ -104,6 +110,15 @@ def main() -> None:
             print(f"  Added {len(domains) - before} unique domains (total: {len(domains)})")
         except Exception as exc:
             print(f"  WARNING: Failed to fetch {url}: {exc}", file=sys.stderr)
+
+    # Always merge curated local Arabic + Hentai + Rule34 domains
+    if CUSTOM_DOMAINS_FILE.exists():
+        before = len(domains)
+        for line in CUSTOM_DOMAINS_FILE.read_text(encoding="utf-8").splitlines():
+            norm = normalize_line(line)
+            if norm:
+                domains.add(norm)
+        print(f"  Merged {len(domains) - before} curated custom domains from {CUSTOM_DOMAINS_FILE.name} (total: {len(domains)})")
 
     if len(domains) < 1000:
         print(f"ERROR: Too few domains collected ({len(domains)}). Aborting.", file=sys.stderr)

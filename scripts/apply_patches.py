@@ -298,7 +298,7 @@ def patch_settings_ui(fenix_app: Path) -> None:
             click_wire = (
                 '        findPreference<androidx.preference.Preference>("pref_key_safefox_protection_info")\n'
                 '            ?.setOnPreferenceClickListener {\n'
-                '                findNavController().navigate(R.id.safefoxProtectionInfoFragment)\n'
+                '                org.mozilla.fenix.safefox.ui.ProtectionInfoDialog.show(requireContext())\n'
                 '                true\n'
                 '            }\n'
             )
@@ -310,7 +310,7 @@ def patch_settings_ui(fenix_app: Path) -> None:
             )
             if count == 1:
                 settings_frag.write_text(new_text, encoding="utf-8")
-                print("  [OK] Wired Adult Content Protection navigation in SettingsFragment.kt")
+                print("  [OK] Wired Adult Content Protection dialog in SettingsFragment.kt")
 
 
 def main() -> None:
