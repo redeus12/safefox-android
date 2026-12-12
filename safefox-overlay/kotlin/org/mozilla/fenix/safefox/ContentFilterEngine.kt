@@ -4,7 +4,9 @@
 
 package org.mozilla.fenix.safefox
 
+import android.app.Application
 import android.content.Context
+import android.os.Build
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,11 +53,28 @@ object ContentFilterEngine {
     private val listeners = CopyOnWriteArrayList<(Set<String>, String) -> Unit>()
 
     /**
+     * Returns true only in the main browser UI process, never in GeckoView child processes
+     * (:tab0, :gpu, :utility, crash handler).
+     */
+    fun isMainAppProcess(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Application.getProcessName() == context.packageName
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Starts idempotent asynchronous initialization on a background thread so Fenix
      * never freezes or hits OOM on the main UI thread. While loading (<1s), the engine
      * remains fail-closed.
      */
     fun initialize(context: Context) {
+        if (!isMainAppProcess(context)) return
         if (!initStarted.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         loaderExecutor.execute {
