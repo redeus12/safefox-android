@@ -72,20 +72,36 @@ object BlocklistStorage {
     }
 
     fun parseGzipDomains(input: InputStream): Set<String> {
-        val result = HashSet<String>(65536)
-        GZIPInputStream(input).use { gzip ->
-            BufferedReader(InputStreamReader(gzip, StandardCharsets.UTF_8)).use { reader ->
+        val result = HashSet<String>(131072)
+        GZIPInputStream(input, 32768).use { gzip ->
+            BufferedReader(InputStreamReader(gzip, StandardCharsets.UTF_8), 32768).use { reader ->
                 var line: String? = reader.readLine()
                 while (line != null) {
                     val trimmed = line.trim()
-                    if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                        DomainNormalizer.normalizeDomain(trimmed)?.let { result.add(it) }
+                    if (trimmed.isNotEmpty() && trimmed[0] != '#') {
+                        // Fast path: build_blocklist.py already outputs lowercase ASCII Punycode.
+                        // Avoid calling IDN.toASCII() 500k+ times on startup.
+                        if (isCleanAsciiDomain(trimmed)) {
+                            result.add(trimmed)
+                        } else {
+                            DomainNormalizer.normalizeDomain(trimmed)?.let { result.add(it) }
+                        }
                     }
                     line = reader.readLine()
                 }
             }
         }
         return result
+    }
+
+    private fun isCleanAsciiDomain(s: String): Boolean {
+        if (s.isEmpty() || s[0] == '.' || s[s.length - 1] == '.') return false
+        for (i in s.indices) {
+            val c = s[i]
+            val ok = (c in 'a'..'z') || (c in '0'..'9') || c == '-' || c == '.'
+            if (!ok) return false
+        }
+        return true
     }
 
     fun parseManifestJson(bytes: ByteArray): BlocklistManifest? {

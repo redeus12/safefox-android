@@ -6,6 +6,8 @@ package org.mozilla.fenix.safefox
 
 import android.content.Context
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -38,23 +40,39 @@ object ContentFilterEngine {
         ),
     )
 
+    private val initStarted = AtomicBoolean(false)
+    private val loaderExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "SafeFox-BlocklistLoader").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY
+        }
+    }
+
     private val listeners = CopyOnWriteArrayList<(Set<String>, String) -> Unit>()
 
     /**
-     * Initializes the engine synchronously from verified local storage or APK baseline.
-     * Must be called during Core / Application startup before any tab loads.
+     * Starts idempotent asynchronous initialization on a background thread so Fenix
+     * never freezes or hits OOM on the main UI thread. While loading (<1s), the engine
+     * remains fail-closed.
      */
     fun initialize(context: Context) {
-        val loaded = BlocklistStorage.loadBestAvailable(context.applicationContext)
-        if (loaded != null && loaded.domains.isNotEmpty()) {
-            applySnapshot(
-                domains = loaded.domains,
-                version = loaded.version,
-                lastUpdatedEpochMs = loaded.lastUpdatedEpochMs,
-                source = loaded.source,
-            )
+        if (!initStarted.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        loaderExecutor.execute {
+            try {
+                val loaded = BlocklistStorage.loadBestAvailable(appContext)
+                if (loaded != null && loaded.domains.isNotEmpty()) {
+                    applySnapshot(
+                        domains = loaded.domains,
+                        version = loaded.version,
+                        lastUpdatedEpochMs = loaded.lastUpdatedEpochMs,
+                        source = loaded.source,
+                    )
+                }
+            } catch (_: Throwable) {
+                // Keep fail-closed state if loading fails
+            }
         }
-        // If loaded == null, engine stays initialized = false -> FAIL-CLOSED!
     }
 
     /**
@@ -131,11 +149,10 @@ object ContentFilterEngine {
         lastUpdatedEpochMs: Long,
         source: BlocklistSource,
     ) {
-        val immutable = HashSet(domains)
         state.set(
             Snapshot(
                 initialized = true,
-                domains = immutable,
+                domains = domains,
                 version = version,
                 lastUpdatedEpochMs = lastUpdatedEpochMs,
                 source = source,
@@ -143,8 +160,8 @@ object ContentFilterEngine {
         )
         listeners.forEach { listener ->
             try {
-                listener(immutable, version)
-            } catch (_: Exception) {
+                listener(domains, version)
+            } catch (_: Throwable) {
                 // Keep listeners isolated
             }
         }

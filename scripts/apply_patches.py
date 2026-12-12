@@ -212,12 +212,23 @@ def patch_fenix_application(fenix_app: Path) -> None:
     )
     target.write_text(text, encoding="utf-8")
 
-    replace_once(
-        target,
-        r"(super\.onCreate\(\))",
+    # CRITICAL: Run SafeFox initialization ONLY in the main process (never in GeckoView child processes!)
+    new_text, count = re.subn(
+        r"(setupInMainProcessOnly\(\))",
         "\\1\n        ContentFilterEngine.initialize(this)\n        BlocklistUpdateWorker.schedule(this)",
-        "Initialize ContentFilterEngine and schedule BlocklistUpdateWorker in FenixApplication.kt",
+        target.read_text(encoding="utf-8"),
+        count=1,
     )
+    if count == 1:
+        target.write_text(new_text, encoding="utf-8")
+        print("  [OK] Hooked setupInMainProcessOnly() in FenixApplication.kt (main process only)")
+    else:
+        replace_once(
+            target,
+            r"(if\s*\(\s*!isMainProcess\(\)\s*\)\s*\{[\s\S]*?\})",
+            "\\1\n        ContentFilterEngine.initialize(this)\n        BlocklistUpdateWorker.schedule(this)",
+            "Initialize ContentFilterEngine and schedule BlocklistUpdateWorker after isMainProcess() check in FenixApplication.kt",
+        )
 
 
 def patch_about_fragment(fenix_app: Path) -> None:
