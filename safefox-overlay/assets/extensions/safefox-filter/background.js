@@ -13,7 +13,8 @@
  * user-installed extensions (including uBlock Origin) cannot override or un-cancel a block.
  */
 
-const BLOCKED_PAGE_URL = browser.runtime.getURL("blocked.html");
+const BLOCKED_REDIRECT_URL = "https://www.youtube.com/shorts/WAcII_bdoHI";
+const REDIRECT_VIDEO_ID = "WAcII_bdoHI";
 
 let activeDomains = new Set();
 let pendingDomains = null;
@@ -78,7 +79,12 @@ function isHostBlocked(host) {
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {
     const url = details.url;
-    if (!url || url.startsWith("moz-extension://") || url.startsWith("about:")) {
+    if (
+      !url ||
+      url.startsWith("moz-extension://") ||
+      url.startsWith("about:") ||
+      url.includes(REDIRECT_VIDEO_ID)
+    ) {
       return {};
     }
     const host = normalizeHost(url);
@@ -87,7 +93,7 @@ browser.webRequest.onBeforeRequest.addListener(
     }
     if (isHostBlocked(host)) {
       if (details.type === "main_frame") {
-        return { redirectUrl: BLOCKED_PAGE_URL };
+        return { redirectUrl: BLOCKED_REDIRECT_URL };
       }
       return { cancel: true };
     }

@@ -24,6 +24,13 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object ContentFilterEngine {
 
+    /**
+     * Automatic motivational redirect URL opened whenever an adult site or explicit
+     * search query is blocked.
+     */
+    const val REDIRECT_VIDEO_URL = "https://www.youtube.com/shorts/WAcII_bdoHI"
+    private const val REDIRECT_VIDEO_ID = "WAcII_bdoHI"
+
     private data class Snapshot(
         val initialized: Boolean,
         val domains: Set<String>,
@@ -113,6 +120,11 @@ object ContentFilterEngine {
      */
     fun shouldBlockUrl(rawUri: String?): Boolean {
         if (rawUri.isNullOrBlank()) return false
+
+        // 0. Never block or loop the SafeFox motivational redirect video itself
+        if (rawUri.contains(REDIRECT_VIDEO_ID)) {
+            return false
+        }
 
         // 1. Unconditionally block internal browser configuration/debug escape hatches
         if (DomainNormalizer.isBlockedInternalUri(rawUri)) {

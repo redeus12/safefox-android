@@ -92,6 +92,14 @@ def patch_build_gradle(fenix_app: Path) -> None:
         r'\1"SafeFox"',
         text,
     )
+    # Strip 80+ unused locales -> keep only English & Arabic for smaller APK
+    if 'resourceConfigurations' not in text:
+        text = re.sub(
+            r'(defaultConfig\s*\{)',
+            r'\1\n        resourceConfigurations += ["en", "ar"]',
+            text,
+            count=1,
+        )
 
     # Append release signing config wired to CI environment variables if keystore provided
     signing_snippet = """
@@ -148,15 +156,13 @@ def patch_app_request_interceptor(fenix_app: Path) -> None:
     )
     target.write_text(text, encoding="utf-8")
 
-    # Inject synchronous Layer 1 fail-closed check at the very start of onLoadRequest(...)
+    # Inject synchronous Layer 1 fail-closed check -> redirect to motivational YouTube Shorts video
     hook_code = (
         "\\1\n"
-        "        // SafeFox Layer 1: Mandatory fail-closed adult-content & internal-config filter\n"
+        "        // SafeFox Layer 1: Mandatory fail-closed adult-content & search-keyword filter\n"
         "        if (ContentFilterEngine.shouldBlockUrl(uri)) {\n"
-        "            return RequestInterceptor.InterceptionResponse.Content(\n"
-        "                data = BlockedPageGenerator.buildBase64Html(),\n"
-        "                mimeType = \"text/html\",\n"
-        "                encoding = \"base64\",\n"
+        "            return RequestInterceptor.InterceptionResponse.Url(\n"
+        "                url = ContentFilterEngine.REDIRECT_VIDEO_URL,\n"
         "            )\n"
         "        }\n"
     )
@@ -214,20 +220,22 @@ def patch_fenix_application(fenix_app: Path) -> None:
         "package org.mozilla.fenix",
         "package org.mozilla.fenix\n\n"
         "import org.mozilla.fenix.safefox.BlocklistUpdateWorker\n"
-        "import org.mozilla.fenix.safefox.ContentFilterEngine",
+        "import org.mozilla.fenix.safefox.ContentFilterEngine\n"
+        "import org.mozilla.fenix.safefox.SafeFoxDebloat",
         1,
     )
     target.write_text(text, encoding="utf-8")
 
-    # CRITICAL: Run SafeFox initialization ONLY in the main process (never in GeckoView child processes!)
+    # CRITICAL: Run SafeFox initialization & debloat ONLY in the main process (never in GeckoView child processes!)
     replace_once(
         target,
         r"(super\.onCreate\(\))",
         "\\1\n        if (ContentFilterEngine.isMainAppProcess(this)) {\n"
+        "            SafeFoxDebloat.apply(this)\n"
         "            ContentFilterEngine.initialize(this)\n"
         "            BlocklistUpdateWorker.schedule(this)\n"
         "        }",
-        "Initialize ContentFilterEngine and schedule BlocklistUpdateWorker (main process only) in FenixApplication.kt",
+        "Apply SafeFoxDebloat, initialize ContentFilterEngine, and schedule BlocklistUpdateWorker (main process only) in FenixApplication.kt",
     )
 
 
@@ -301,6 +309,20 @@ def patch_settings_ui(fenix_app: Path) -> None:
                 '                org.mozilla.fenix.safefox.ui.ProtectionInfoDialog.show(requireContext())\n'
                 '                true\n'
                 '            }\n'
+                '        // SafeFox Debloat: hide Mozilla Accounts/Sync & Telemetry entries for standalone UX\n'
+                '        try {\n'
+                '            listOf(\n'
+                '                "pref_key_sign_in",\n'
+                '                "pref_key_account",\n'
+                '                "pref_key_account_auth_error",\n'
+                '                "pref_key_account_category",\n'
+                '                "pref_key_data_choices",\n'
+                '                "pref_key_studies",\n'
+                '                "pref_key_rate",\n'
+                '            ).forEach { key ->\n'
+                '                findPreference<androidx.preference.Preference>(key)?.isVisible = false\n'
+                '            }\n'
+                '        } catch (_: Throwable) {}\n'
             )
             new_text, count = re.subn(
                 r"(override\s+fun\s+onResume\s*\(\s*\)\s*\{\s*\n\s*super\.onResume\(\))",
@@ -310,7 +332,30 @@ def patch_settings_ui(fenix_app: Path) -> None:
             )
             if count == 1:
                 settings_frag.write_text(new_text, encoding="utf-8")
-                print("  [OK] Wired Adult Content Protection dialog in SettingsFragment.kt")
+                print("  [OK] Wired Adult Content Protection dialog & Debloat Settings cleanup in SettingsFragment.kt")
+
+
+def apply_safefox_branding(fenix_app: Path) -> None:
+    # 1. Remove any flavor-specific Firefox launcher icons so our SafeFox Adaptive Icon always wins
+    for res_dir in fenix_app.glob("src/*/res"):
+        for mipmap in res_dir.glob("mipmap-anydpi-v26/ic_launcher*.xml"):
+            if res_dir != fenix_app / "src/main/res":
+                mipmap.unlink(missing_ok=True)
+        for legacy in res_dir.glob("mipmap-*/ic_launcher*.xml"):
+            if res_dir != fenix_app / "src/main/res":
+                legacy.unlink(missing_ok=True)
+        # 2. Override app_name strings in Fenix resource files to "SafeFox"
+        for strings_file in res_dir.glob("values*/strings.xml"):
+            content = strings_file.read_text(encoding="utf-8", errors="ignore")
+            if 'name="app_name"' in content:
+                updated = re.sub(
+                    r'(<string\s+name="app_name"[^>]*>)[^<]*(</string>)',
+                    r'\1SafeFox\2',
+                    content,
+                )
+                if updated != content:
+                    strings_file.write_text(updated, encoding="utf-8")
+    print("  [OK] Applied SafeFox app_name and Adaptive Icon branding across all Fenix flavors")
 
 
 def main() -> None:
@@ -336,6 +381,7 @@ def main() -> None:
     patch_fenix_application(fenix_app)
     patch_about_fragment(fenix_app)
     patch_settings_ui(fenix_app)
+    apply_safefox_branding(fenix_app)
     print("SafeFox overlay and patches applied successfully.")
 
 

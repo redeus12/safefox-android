@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SafeFox Logo #1: Geometric Shield + Sleek Fox Face
+     Sky-Blue to Indigo Gradient (#38BDF8 -> #6366F1) inside 66dp Adaptive Icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Geometric Shield -->
+    <path
+        android:pathData="M54,23 L78,32 L78,54 C78,69 67.5,79.5 54,85 C40.5,79.5 30,69 30,54 L30,32 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="23"
+                android:endX="78"
+                android:endY="85">
+                <item android:offset="0.0" android:color="#38BDF8" />
+                <item android:offset="1.0" android:color="#6366F1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Shield Cutout (Deep Navy) -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M54,28.5 L72.5,35.5 L72.5,53.5 C72.5,65.5 64.2,74.2 54,79 C43.8,74.2 35.5,65.5 35.5,53.5 L35.5,35.5 Z" />
+
+    <!-- Geometric Fox Head Silhouette (Gradient Fill) -->
+    <path
+        android:pathData="M41,37 L49,45 L59,45 L67,37 L69,53 L54,71 L39,53 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="39"
+                android:startY="37"
+                android:endX="69"
+                android:endY="71">
+                <item android:offset="0.0" android:color="#7DD3FC" />
+                <item android:offset="0.5" android:color="#38BDF8" />
+                <item android:offset="1.0" android:color="#818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Fox Cheek & Nose Facet Highlights -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M43,53 L54,68 L48,55 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M65,53 L54,68 L60,55 Z" />
+
+    <!-- Minimalist Fox Eyes (Deep Navy) -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M45,51 L50,53 L47,55 Z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M63,51 L58,53 L61,55 Z" />
+
+    <!-- Fox Nose Tip -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M51.5,66.5 L56.5,66.5 L54,70.5 Z" />
+</vector>
