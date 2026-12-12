@@ -148,29 +148,39 @@ def patch_app_request_interceptor(fenix_app: Path) -> None:
     )
 
 
-def patch_core_kt(fenix_app: Path) -> None:
-    target = fenix_app / "src/main/java/org/mozilla/fenix/components/Core.kt"
+def patch_gecko_provider(fenix_app: Path) -> None:
+    matches = list((fenix_app / "src/main/java").rglob("GeckoProvider.kt"))
+    if not matches:
+        raise RuntimeError("[SAFEFOX PATCH FAILED] Could not locate GeckoProvider.kt in Fenix source")
+    target = matches[0]
     text = target.read_text(encoding="utf-8")
     if "SafeFoxWebExtensionBridge.install" in text:
-        print("  [SKIP] Core.kt already patched")
+        print(f"  [SKIP] {target.name} already patched")
         return
 
-    text = text.replace(
-        "package org.mozilla.fenix.components",
-        "package org.mozilla.fenix.components\n\n"
-        "import org.mozilla.fenix.safefox.ContentFilterEngine\n"
-        "import org.mozilla.fenix.safefox.SafeFoxWebExtensionBridge",
-        1,
+    # Insert imports right after the package declaration
+    text = re.sub(
+        r"^(package\s+[^\n]+)",
+        r"\1\n\nimport org.mozilla.fenix.safefox.ContentFilterEngine\nimport org.mozilla.fenix.safefox.SafeFoxWebExtensionBridge",
+        text,
+        count=1,
+        flags=re.MULTILINE,
     )
     target.write_text(text, encoding="utf-8")
 
-    # Initialize Layer 1 engine & install Layer 2 built-in extension right after GeckoRuntime creation
-    replace_once(
-        target,
-        r"(GeckoRuntime\.create\([^\n]*\))",
+    # Hook GeckoRuntime.create(...) even when arguments span multiple lines
+    new_text, count = re.subn(
+        r"(GeckoRuntime\.create\([\s\S]*?\))",
         r"\1.also { rt -> ContentFilterEngine.initialize(context); SafeFoxWebExtensionBridge.install(rt) }",
-        "Initialize ContentFilterEngine and install Layer 2 Built-in WebExtension in Core.kt",
+        target.read_text(encoding="utf-8"),
+        count=1,
     )
+    if count != 1:
+        raise RuntimeError(
+            f"[SAFEFOX PATCH FAILED] Could not hook GeckoRuntime.create(...) in {target} (matches={count})"
+        )
+    target.write_text(new_text, encoding="utf-8")
+    print(f"  [OK] Initialize ContentFilterEngine and install Layer 2 Built-in WebExtension -> {target.name}")
 
 
 def patch_fenix_application(fenix_app: Path) -> None:
@@ -191,7 +201,7 @@ def patch_fenix_application(fenix_app: Path) -> None:
 
     replace_once(
         target,
-        r"(override\s+fun\s+onCreate\s*\(\s*\)\s*\{\s*\n\s*super\.onCreate\(\))",
+        r"(super\.onCreate\(\))",
         "\\1\n        ContentFilterEngine.initialize(this)\n        BlocklistUpdateWorker.schedule(this)",
         "Initialize ContentFilterEngine and schedule BlocklistUpdateWorker in FenixApplication.kt",
     )
@@ -298,7 +308,7 @@ def main() -> None:
     inject_build_constants(fenix_app)
     patch_build_gradle(fenix_app)
     patch_app_request_interceptor(fenix_app)
-    patch_core_kt(fenix_app)
+    patch_gecko_provider(fenix_app)
     patch_fenix_application(fenix_app)
     patch_about_fragment(fenix_app)
     patch_settings_ui(fenix_app)
