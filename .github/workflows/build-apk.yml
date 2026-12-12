@@ -97,12 +97,13 @@ jobs:
         working-directory: ../firefox-src
         run: |
           if [ -d "$HOME/.mozbuild/jdk" ]; then
-            MOZ_JDK=$(find "$HOME/.mozbuild/jdk" -maxdepth 2 -name "javac" -exec dirname {} \; | head -n 1 | xargs dirname)
-            if [ -n "$MOZ_JDK" ]; then
-              export JAVA_HOME="$MOZ_JDK"
+            JAVAC_PATH=$(find "$HOME/.mozbuild/jdk" -maxdepth 4 -name "javac" 2>/dev/null | head -n 1 || true)
+            if [ -n "$JAVAC_PATH" ]; then
+              export JAVA_HOME="$(dirname "$(dirname "$JAVAC_PATH")")"
               export PATH="$JAVA_HOME/bin:$PATH"
             fi
           fi
+          echo "Using JAVA_HOME=$JAVA_HOME"
           java -version
           ./mach build || {
             echo "=== DIAGNOSTICS: conventions/build.gradle.kts ==="
