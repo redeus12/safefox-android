@@ -366,6 +366,96 @@ def apply_safefox_branding(fenix_app: Path) -> None:
     print("  [OK] Applied SafeFox app_name and Adaptive Icon branding across all Fenix flavors")
 
 
+def apply_zen_theme(firefox_root: Path, fenix_app: Path) -> None:
+    """
+    Replaces Firefox Photon dark purple-grey surfaces and violet accents with
+    SafeFox OLED Zen Ultra-Minimal palette (#000000 OLED black + #38BDF8/#6366F1 accents)
+    in-place across XML colors and Jetpack Compose Color/Theme Kotlin files, and
+    rounds toolbar backgrounds into a floating pill shape.
+    """
+    hex_map = {
+        "1C1B22": "000000",  # primary dark background -> true OLED black
+        "15141A": "000000",  # deepest dark layer -> true OLED black
+        "2B2A33": "111115",  # cards / toolbar surface
+        "23222B": "0A0A0E",  # secondary dark surface
+        "38383D": "141419",  # elevated surface / floating pill bar
+        "42414D": "262B38",  # borders / dividers
+        "321C64": "090D18",  # private mode deep violet -> calm OLED midnight
+        "25144B": "000000",  # private mode background -> true OLED black
+        "AB71FF": "38BDF8",  # light accent -> sky blue
+        "9059FF": "6366F1",  # primary accent -> indigo
+        "7542E5": "4F46E5",  # deep accent -> deep indigo
+        "592ACB": "3B82F6",  # secondary accent -> crisp blue
+        "CB9EFF": "7DD3FC",  # soft highlight -> soft sky blue
+    }
+
+    hex_keys = "|".join(hex_map.keys())
+    xml_hex_re = re.compile(rf"(#(?:FF)?)({hex_keys})\b", re.IGNORECASE)
+    kt_hex_re = re.compile(rf"(0x[0-9A-Fa-f]{{2}})({hex_keys})\b", re.IGNORECASE)
+
+    files_patched = 0
+    replacements = 0
+
+    xml_targets: list[Path] = []
+    fenix_res = fenix_app / "src/main/res"
+    if fenix_res.exists():
+        xml_targets.extend(fenix_res.glob("values*/colors.xml"))
+    ac_colors_res = firefox_root / "mobile/android/android-components/components/ui/colors/src/main/res"
+    if ac_colors_res.exists():
+        xml_targets.extend(ac_colors_res.glob("values*/colors.xml"))
+
+    for xml_file in xml_targets:
+        if xml_file.name.startswith("safefox"):
+            continue
+        text = xml_file.read_text(encoding="utf-8", errors="ignore")
+
+        def _sub_xml(m: re.Match) -> str:
+            return m.group(1) + hex_map[m.group(2).upper()]
+
+        new_text, count = xml_hex_re.subn(_sub_xml, text)
+        if count > 0:
+            xml_file.write_text(new_text, encoding="utf-8")
+            files_patched += 1
+            replacements += count
+
+    kt_targets: list[Path] = []
+    ac_compose = firefox_root / "mobile/android/android-components/components/compose"
+    if ac_compose.exists():
+        kt_targets.extend(ac_compose.rglob("*Color*.kt"))
+        kt_targets.extend(ac_compose.rglob("*Theme*.kt"))
+    fenix_theme = fenix_app / "src/main/java/org/mozilla/fenix/theme"
+    if fenix_theme.exists():
+        kt_targets.extend(fenix_theme.rglob("*.kt"))
+
+    for kt_file in dict.fromkeys(kt_targets):
+        text = kt_file.read_text(encoding="utf-8", errors="ignore")
+
+        def _sub_kt(m: re.Match) -> str:
+            return m.group(1) + hex_map[m.group(2).upper()]
+
+        new_text, count = kt_hex_re.subn(_sub_kt, text)
+        if count > 0:
+            kt_file.write_text(new_text, encoding="utf-8")
+            files_patched += 1
+            replacements += count
+
+    # Round toolbar backgrounds into a sleek Zen pill shape
+    drawable_dir = fenix_app / "src/main/res/drawable"
+    if drawable_dir.exists():
+        radius_re = re.compile(r'(<corners[^>]*android:radius=")(?:4|6|8|10|12)dp(")')
+        for tb_xml in drawable_dir.glob("*toolbar*background*.xml"):
+            if tb_xml.name.startswith("safefox"):
+                continue
+            text = tb_xml.read_text(encoding="utf-8", errors="ignore")
+            new_text, count = radius_re.subn(r"\g<1>24dp\g<2>", text)
+            if count > 0:
+                tb_xml.write_text(new_text, encoding="utf-8")
+                files_patched += 1
+                replacements += count
+
+    print(f"  [OK] Applied OLED Zen theme: patched {files_patched} files ({replacements} color/radius replacements)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Apply SafeFox overlay and patches to Mozilla Firefox Android")
     parser.add_argument("--firefox-root", required=True, help="Path to mozilla-firefox/firefox checkout")
@@ -390,6 +480,7 @@ def main() -> None:
     patch_about_fragment(fenix_app)
     patch_settings_ui(fenix_app)
     apply_safefox_branding(fenix_app)
+    apply_zen_theme(firefox_root, fenix_app)
     print("SafeFox overlay and patches applied successfully.")
 
 

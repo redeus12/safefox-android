@@ -18,7 +18,7 @@ import android.content.Context
 object SafeFoxDebloat {
 
     private const val FENIX_PREFS = "fenix_preferences"
-    private const val KEY_DEBLOAT_INIT = "safefox_debloat_v1_applied"
+    private const val KEY_DEBLOAT_INIT = "safefox_oled_zen_v2_applied"
 
     /**
      * Preferences enforced on EVERY launch so telemetry/sponsored bloat stays permanently off.
@@ -64,12 +64,24 @@ object SafeFoxDebloat {
             }
             editor.putBoolean("pref_key_crash_pull_never_show_again", true)
 
-            // Apply clean minimalist home defaults on first run
+            // Apply clean minimalist OLED Zen defaults on first run (vertical tabs remain optional)
             if (!prefs.getBoolean(KEY_DEBLOAT_INIT, false)) {
                 for (key in FIRST_LAUNCH_OFF_PREFS) {
                     editor.putBoolean(key, false)
                 }
                 editor.putBoolean("pref_key_show_top_sites", true)
+
+                // OLED Zen Dark Theme by default
+                editor.putBoolean("pref_key_dark_theme", true)
+                editor.putBoolean("pref_key_light_theme", false)
+                editor.putBoolean("pref_key_follow_device_theme", false)
+
+                // Bottom compact auto-hiding toolbar + swipe to switch tabs
+                editor.putBoolean("pref_key_toolbar_bottom", true)
+                editor.putBoolean("pref_key_toolbar_top", false)
+                editor.putBoolean("pref_key_dynamic_toolbar", true)
+                editor.putBoolean("pref_key_swipe_toolbar_switch_tabs", true)
+
                 editor.putBoolean(KEY_DEBLOAT_INIT, true)
             }
 

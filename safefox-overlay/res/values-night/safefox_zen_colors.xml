@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<resources>
+    <color name="safefox_zen_bg">#000000</color>
+    <color name="safefox_zen_surface">#111115</color>
+    <color name="safefox_zen_pill">#141419</color>
+    <color name="safefox_zen_border">#262B38</color>
+    <color name="safefox_zen_accent_primary">#38BDF8</color>
+    <color name="safefox_zen_accent_secondary">#6366F1</color>
+</resources>
