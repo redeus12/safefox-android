@@ -309,20 +309,28 @@ def patch_settings_ui(fenix_app: Path) -> None:
                 '                org.mozilla.fenix.safefox.ui.ProtectionInfoDialog.show(requireContext())\n'
                 '                true\n'
                 '            }\n'
-                '        // SafeFox Debloat: hide Mozilla Accounts/Sync & Telemetry entries for standalone UX\n'
-                '        try {\n'
-                '            listOf(\n'
-                '                "pref_key_sign_in",\n'
-                '                "pref_key_account",\n'
-                '                "pref_key_account_auth_error",\n'
-                '                "pref_key_account_category",\n'
-                '                "pref_key_data_choices",\n'
-                '                "pref_key_studies",\n'
-                '                "pref_key_rate",\n'
-                '            ).forEach { key ->\n'
-                '                findPreference<androidx.preference.Preference>(key)?.isVisible = false\n'
-                '            }\n'
-                '        } catch (_: Throwable) {}\n'
+                '        // SafeFox Debloat: run via view?.post AFTER Fenix finishes onResume() so\n'
+                '        // Mozilla Sync / Accounts / Telemetry / Studies cannot be re-shown.\n'
+                '        view?.post {\n'
+                '            try {\n'
+                '                val blockedTokens = listOf(\n'
+                '                    "sign_in", "account", "sync", "data_choices", "telemetry",\n'
+                '                    "studies", "nimbus", "rate", "marketing", "cfr", "sponsor"\n'
+                '                )\n'
+                '                fun hideBloat(group: androidx.preference.PreferenceGroup) {\n'
+                '                    for (i in 0 until group.preferenceCount) {\n'
+                '                        val pref = group.getPreference(i)\n'
+                '                        val k = (pref.key ?: "").lowercase()\n'
+                '                        if (k != "pref_key_safefox_protection_info" && blockedTokens.any { k.contains(it) }) {\n'
+                '                            pref.isVisible = false\n'
+                '                        } else if (pref is androidx.preference.PreferenceGroup) {\n'
+                '                            hideBloat(pref)\n'
+                '                        }\n'
+                '                    }\n'
+                '                }\n'
+                '                preferenceScreen?.let { hideBloat(it) }\n'
+                '            } catch (_: Throwable) {}\n'
+                '        }\n'
             )
             new_text, count = re.subn(
                 r"(override\s+fun\s+onResume\s*\(\s*\)\s*\{\s*\n\s*super\.onResume\(\))",
@@ -332,7 +340,7 @@ def patch_settings_ui(fenix_app: Path) -> None:
             )
             if count == 1:
                 settings_frag.write_text(new_text, encoding="utf-8")
-                print("  [OK] Wired Adult Content Protection dialog & Debloat Settings cleanup in SettingsFragment.kt")
+                print("  [OK] Wired Adult Content Protection dialog & post-onResume recursive Debloat in SettingsFragment.kt")
 
 
 def apply_safefox_branding(fenix_app: Path) -> None:
