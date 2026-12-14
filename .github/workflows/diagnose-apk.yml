@@ -1,4 +1,4 @@
-name: Diagnose v1.0.1 APK Forensics
+name: Diagnose Firefox 162 Theme & Preferences
 
 on:
   push:
@@ -7,33 +7,48 @@ on:
   workflow_dispatch:
 
 jobs:
-  inspect:
+  inspect-source:
     runs-on: ubuntu-latest
     steps:
-      - name: Download v1.0.1 arm64-v8a APK
+      - name: Sparse-clone Firefox 162 Android UI & theme files
         run: |
-          curl -fSL -o safefox.apk \
-            "https://github.com/${{ github.repository }}/releases/download/v1.0.1/SafeFox-arm64-v8a-release.apk"
-          ls -lh safefox.apk
+          git clone --depth 1 --filter=blob:none --sparse --branch release https://github.com/mozilla-firefox/firefox.git ff
+          cd ff
+          git sparse-checkout set \
+            mobile/android/fenix/app/src/main/res/values \
+            mobile/android/fenix/app/src/main/res/values-night \
+            mobile/android/fenix/app/src/main/res/xml \
+            mobile/android/fenix/app/src/main/res/drawable \
+            mobile/android/fenix/app/src/main/java/org/mozilla/fenix/theme \
+            mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings \
+            mobile/android/android-components/components/compose \
+            mobile/android/android-components/components/ui/colors
 
-      - name: Inspect APK structure, manifest, alignment, and signature
+      - name: Print Firefox 162 theme files, hex colors, preference keys, and SettingsFragment hooks
+        working-directory: ff
         run: |
-          BUILD_TOOLS=$(find /usr/local/lib/android/sdk/build-tools -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-          echo "=== BUILD TOOLS: $BUILD_TOOLS ==="
+          echo "=== 1. PREFERENCE_KEYS ==="
+          grep -Ei "toolbar|dark|light|follow_device|telemetry|marketing|daily_usage|experiment|studies|pocket|contile|sponsor|recent|collection|onboarding|sign_in|account|sync|data_choices|rate|tab_view" \
+            mobile/android/fenix/app/src/main/res/values/preference_keys.xml | head -n 120 || true
 
-          echo "=== 1. APKSIGNER VERIFY ==="
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs safefox.apk || true
+          echo "=== 2. SETTINGS_XML_AND_FRAGMENT ==="
+          grep -En "key=|pref_key_" mobile/android/fenix/app/src/main/res/xml/preferences.xml | head -n 60 || true
+          echo "--- SettingsFragment.kt onCreatePreferences / onResume ---"
+          grep -n -C 5 -E "fun onCreatePreferences|fun onResume|setupAccount|setupDataChoices|sign_in|account" \
+            mobile/android/fenix/app/src/main/java/org/mozilla/fenix/settings/SettingsFragment.kt | head -n 100 || true
 
-          echo "=== 2. ZIPALIGN 4KB & 16KB CHECK ==="
-          "$BUILD_TOOLS/zipalign" -c -p 4 safefox.apk && echo "4KB aligned: OK" || echo "4KB aligned: FAIL"
-          "$BUILD_TOOLS/zipalign" -c -P 16 4 safefox.apk && echo "16KB aligned: OK" || echo "16KB aligned: FAIL"
+          echo "=== 3. THEME_FILES_LIST ==="
+          find mobile/android \( -iname "*color*" -o -iname "*theme*" -o -iname "*palette*" \) \( -name "*.kt" -o -name "*.xml" \) | sort | head -n 120
 
-          echo "=== 3. AAPT2 BADGING ==="
-          "$BUILD_TOOLS/aapt2" dump badging safefox.apk | head -n 60
+          echo "=== 4. ACORN_AND_FENIX_DARK_HEX ==="
+          for f in $(find mobile/android \( -iname "*color*" -o -iname "*theme*" -o -iname "*palette*" \) \( -name "*.kt" -o -name "*.xml" \) | sort); do
+            matches=$(grep -En "(0x[0-9A-Fa-f]{6,8}|#[0-9A-Fa-f]{6,8})" "$f" | head -n 45)
+            if [ -n "$matches" ]; then
+              echo "--- FILE: $f ---"
+              echo "$matches"
+            fi
+          done | head -n 220
 
-          echo "=== 4. NATIVE LIBS & ASSETS ==="
-          unzip -l safefox.apk | grep -E "lib/|assets/omni|assets/safefox|assets/extensions/safefox"
-
-          echo "=== 5. MANIFEST HARDCODED org.mozilla.fenix / AUTHORITIES / PERMISSIONS ==="
-          "$BUILD_TOOLS/aapt2" dump xmltree safefox.apk --file AndroidManifest.xml \
-            | grep -E "package=|authorities|permission|extractNativeLibs|org\.mozilla\.fenix|com\.safefox" | head -n 120
+          echo "=== 5. TOOLBAR_DRAWABLES ==="
+          find mobile/android/fenix/app/src/main/res/drawable -iname "*toolbar*" | sort || true
+          grep -rn -E "corners|radius|solid" mobile/android/fenix/app/src/main/res/drawable/*toolbar* 2>/dev/null | head -n 40 || true
