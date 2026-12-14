@@ -300,47 +300,80 @@ def patch_settings_ui(fenix_app: Path) -> None:
             )
 
     settings_frag = fenix_app / "src/main/java/org/mozilla/fenix/settings/SettingsFragment.kt"
-    if settings_frag.exists():
-        text = settings_frag.read_text(encoding="utf-8")
-        if "pref_key_safefox_protection_info" not in text:
-            click_wire = (
-                '        findPreference<androidx.preference.Preference>("pref_key_safefox_protection_info")\n'
-                '            ?.setOnPreferenceClickListener {\n'
-                '                org.mozilla.fenix.safefox.ui.ProtectionInfoDialog.show(requireContext())\n'
-                '                true\n'
-                '            }\n'
-                '        // SafeFox Debloat: run via view?.post AFTER Fenix finishes onResume() so\n'
-                '        // Mozilla Sync / Accounts / Telemetry / Studies cannot be re-shown.\n'
-                '        view?.post {\n'
-                '            try {\n'
-                '                val blockedTokens = listOf(\n'
-                '                    "sign_in", "account", "sync", "data_choices", "telemetry",\n'
-                '                    "studies", "nimbus", "rate", "marketing", "cfr", "sponsor"\n'
-                '                )\n'
-                '                fun hideBloat(group: androidx.preference.PreferenceGroup) {\n'
-                '                    for (i in 0 until group.preferenceCount) {\n'
-                '                        val pref = group.getPreference(i)\n'
-                '                        val k = (pref.key ?: "").lowercase()\n'
-                '                        if (k != "pref_key_safefox_protection_info" && blockedTokens.any { k.contains(it) }) {\n'
-                '                            pref.isVisible = false\n'
-                '                        } else if (pref is androidx.preference.PreferenceGroup) {\n'
-                '                            hideBloat(pref)\n'
-                '                        }\n'
-                '                    }\n'
-                '                }\n'
-                '                preferenceScreen?.let { hideBloat(it) }\n'
-                '            } catch (_: Throwable) {}\n'
-                '        }\n'
+    if not settings_frag.exists():
+        raise RuntimeError(f"[SAFEFOX PATCH FAILED] Missing SettingsFragment.kt at {settings_frag}")
+
+    text = settings_frag.read_text(encoding="utf-8")
+    if "applySafeFoxSettingsCleanup" not in text:
+        has_on_resume = bool(re.search(r"\bfun\s+onResume\s*\(", text))
+        on_resume_override = (
+            ""
+            if has_on_resume
+            else (
+                "    override fun onResume() {\n"
+                "        super.onResume()\n"
+                "        applySafeFoxSettingsCleanup()\n"
+                "    }\n\n"
             )
-            new_text, count = re.subn(
-                r"(override\s+fun\s+onResume\s*\(\s*\)\s*\{\s*\n\s*super\.onResume\(\))",
-                r"\1\n" + click_wire,
-                text,
-                count=1,
+        )
+
+        helper_code = (
+            "\\1\n"
+            "    private fun applySafeFoxSettingsCleanup() {\n"
+            "        try {\n"
+            "            findPreference<androidx.preference.Preference>(\"pref_key_safefox_protection_info\")\n"
+            "                ?.setOnPreferenceClickListener {\n"
+            "                    org.mozilla.fenix.safefox.ui.ProtectionInfoDialog.show(requireContext())\n"
+            "                    true\n"
+            "                }\n"
+            "            val blockedTokens = listOf(\n"
+            "                \"sign_in\", \"account\", \"sync\", \"data_choices\", \"telemetry\",\n"
+            "                \"studies\", \"nimbus\", \"rate\", \"marketing\", \"cfr\", \"sponsor\",\n"
+            "                \"firefox_labs\", \"ai_controls\", \"page_summaries\", \"ip_protection\",\n"
+            "                \"email_masks\", \"remote_improvements\", \"override_amo_collection\",\n"
+            "                \"install_local_addon\", \"debug_settings\", \"leakcanary\", \"start_profiler\",\n"
+            "            )\n"
+            "            fun hideBloat(group: androidx.preference.PreferenceGroup?) {\n"
+            "                if (group == null) return\n"
+            "                for (i in 0 until group.preferenceCount) {\n"
+            "                    val pref = group.getPreference(i)\n"
+            "                    val k = (pref.key ?: \"\").lowercase()\n"
+            "                    if (k == \"pref_key_safefox_protection_info\" || k == \"pref_key_addons\") {\n"
+            "                        continue\n"
+            "                    }\n"
+            "                    if (blockedTokens.any { k.contains(it) }) {\n"
+            "                        pref.isVisible = false\n"
+            "                    } else if (pref is androidx.preference.PreferenceGroup) {\n"
+            "                        hideBloat(pref)\n"
+            "                    }\n"
+            "                }\n"
+            "            }\n"
+            "            hideBloat(preferenceScreen)\n"
+            "            view?.post { if (isAdded) hideBloat(preferenceScreen) }\n"
+            "            view?.postDelayed({ if (isAdded) hideBloat(preferenceScreen) }, 350L)\n"
+            "        } catch (_: Throwable) {}\n"
+            "    }\n\n"
+            + on_resume_override
+        )
+        replace_once(
+            settings_frag,
+            r"(class\s+SettingsFragment\b[^{]*\{)",
+            helper_code,
+            "Inject applySafeFoxSettingsCleanup helper into SettingsFragment.kt",
+        )
+        if has_on_resume:
+            replace_once(
+                settings_frag,
+                r"(super\.onResume\(\))",
+                r"\1\n        applySafeFoxSettingsCleanup()",
+                "Call applySafeFoxSettingsCleanup on super.onResume() in SettingsFragment.kt",
             )
-            if count == 1:
-                settings_frag.write_text(new_text, encoding="utf-8")
-                print("  [OK] Wired Adult Content Protection dialog & post-onResume recursive Debloat in SettingsFragment.kt")
+        replace_once(
+            settings_frag,
+            r"(super\.onCreate\(savedInstanceState\))",
+            r"\1\n        applySafeFoxSettingsCleanup()",
+            "Call applySafeFoxSettingsCleanup in onCreate of SettingsFragment.kt",
+        )
 
 
 def apply_safefox_branding(fenix_app: Path) -> None:
@@ -368,25 +401,49 @@ def apply_safefox_branding(fenix_app: Path) -> None:
 
 def apply_zen_theme(firefox_root: Path, fenix_app: Path) -> None:
     """
-    Replaces Firefox Photon dark purple-grey surfaces and violet accents with
-    SafeFox OLED Zen Ultra-Minimal palette (#000000 OLED black + #38BDF8/#6366F1 accents)
-    in-place across XML colors and Jetpack Compose Color/Theme Kotlin files, and
-    rounds toolbar backgrounds into a floating pill shape.
+    Replaces Firefox 162's real Nova, Acorn, Photon, and Fenix dark surfaces & purple
+    accents with SafeFox OLED Zen Ultra-Minimal palette (#000000 true black + #38BDF8/#6366F1)
+    across BOTH XML color definitions and Jetpack Compose Color/Theme Kotlin files.
+    Fail-fast: raises RuntimeError if fewer than 3 files / 20 color literals are patched.
     """
     hex_map = {
-        "1C1B22": "000000",  # primary dark background -> true OLED black
-        "15141A": "000000",  # deepest dark layer -> true OLED black
-        "2B2A33": "111115",  # cards / toolbar surface
-        "23222B": "0A0A0E",  # secondary dark surface
-        "38383D": "141419",  # elevated surface / floating pill bar
-        "42414D": "262B38",  # borders / dividers
-        "321C64": "090D18",  # private mode deep violet -> calm OLED midnight
-        "25144B": "000000",  # private mode background -> true OLED black
-        "AB71FF": "38BDF8",  # light accent -> sky blue
-        "9059FF": "6366F1",  # primary accent -> indigo
-        "7542E5": "4F46E5",  # deep accent -> deep indigo
-        "592ACB": "3B82F6",  # secondary accent -> crisp blue
-        "CB9EFF": "7DD3FC",  # soft highlight -> soft sky blue
+        # Verified Firefox 162 Nova Dark Grays -> True OLED Black & Sleek Slate
+        "121114": "000000",  # Gray90
+        "131215": "000000",  # Gray85
+        "171519": "000000",  # Gray80
+        "1D1B1F": "0A0A0E",  # Gray75
+        "252428": "111115",  # Gray70
+        "312F33": "141419",  # Gray65
+        "3F3E42": "1F2430",  # Gray60
+        # Verified Firefox 162 Nova Violets & Acorn/Fenix Dark Purples
+        "180E30": "000000",  # VioletDesaturated90
+        "281D44": "0B0F1A",  # VioletDesaturated80
+        "3E315F": "141B2D",  # VioletDesaturated70
+        "584A7D": "1E293B",  # VioletDesaturated60
+        "B393FF": "38BDF8",  # Violet30 -> Sky Blue
+        "CDB7FF": "7DD3FC",  # Violet20 -> Soft Sky Blue
+        "210340": "000000",  # fx_mobile_splashscreen_background (night)
+        "11042B": "000000",  # Acorn surfaceDimVariant / surfaceContainerLow
+        "0D0321": "000000",  # Acorn surfaceDim / surfaceContainerLowest
+        "20163A": "111115",  # Acorn surfaceContainerHigh
+        "332752": "262B38",  # Acorn outlineVariant
+        "3D3264": "141B2D",  # protections_dashboard_chip_background
+        "0A1A3B": "000000",  # homepage_edge_to_edge_gradient_start (night)
+        "293564": "080B14",  # homepage_edge_to_edge_gradient_end (night)
+        # Legacy Photon Dark Grays & Violets
+        "1C1B22": "000000",
+        "15141A": "000000",
+        "2B2A33": "111115",
+        "23222B": "0A0A0E",
+        "38383D": "141419",
+        "42414D": "262B38",
+        "321C64": "090D18",
+        "25144B": "000000",
+        "AB71FF": "38BDF8",
+        "9059FF": "6366F1",
+        "7542E5": "4F46E5",
+        "592ACB": "3B82F6",
+        "CB9EFF": "7DD3FC",
     }
 
     hex_keys = "|".join(hex_map.keys())
@@ -402,9 +459,9 @@ def apply_zen_theme(firefox_root: Path, fenix_app: Path) -> None:
         xml_targets.extend(fenix_res.glob("values*/colors.xml"))
     ac_colors_res = firefox_root / "mobile/android/android-components/components/ui/colors/src/main/res"
     if ac_colors_res.exists():
-        xml_targets.extend(ac_colors_res.glob("values*/colors.xml"))
+        xml_targets.extend(ac_colors_res.glob("values*/*.xml"))
 
-    for xml_file in xml_targets:
+    for xml_file in dict.fromkeys(xml_targets):
         if xml_file.name.startswith("safefox"):
             continue
         text = xml_file.read_text(encoding="utf-8", errors="ignore")
@@ -419,6 +476,9 @@ def apply_zen_theme(firefox_root: Path, fenix_app: Path) -> None:
             replacements += count
 
     kt_targets: list[Path] = []
+    ac_colors_java = firefox_root / "mobile/android/android-components/components/ui/colors/src/main/java"
+    if ac_colors_java.exists():
+        kt_targets.extend(ac_colors_java.rglob("*.kt"))
     ac_compose = firefox_root / "mobile/android/android-components/components/compose"
     if ac_compose.exists():
         kt_targets.extend(ac_compose.rglob("*Color*.kt"))
@@ -439,21 +499,13 @@ def apply_zen_theme(firefox_root: Path, fenix_app: Path) -> None:
             files_patched += 1
             replacements += count
 
-    # Round toolbar backgrounds into a sleek Zen pill shape
-    drawable_dir = fenix_app / "src/main/res/drawable"
-    if drawable_dir.exists():
-        radius_re = re.compile(r'(<corners[^>]*android:radius=")(?:4|6|8|10|12)dp(")')
-        for tb_xml in drawable_dir.glob("*toolbar*background*.xml"):
-            if tb_xml.name.startswith("safefox"):
-                continue
-            text = tb_xml.read_text(encoding="utf-8", errors="ignore")
-            new_text, count = radius_re.subn(r"\g<1>24dp\g<2>", text)
-            if count > 0:
-                tb_xml.write_text(new_text, encoding="utf-8")
-                files_patched += 1
-                replacements += count
+    if files_patched < 3 or replacements < 20:
+        raise RuntimeError(
+            f"[SAFEFOX PATCH FAILED] OLED Zen theme patched too few targets "
+            f"(files={files_patched}, replacements={replacements})"
+        )
 
-    print(f"  [OK] Applied OLED Zen theme: patched {files_patched} files ({replacements} color/radius replacements)")
+    print(f"  [OK] Applied OLED Zen theme: patched {files_patched} files ({replacements} color replacements)")
 
 
 def main() -> None:

@@ -56,6 +56,16 @@ object KeywordFilter {
         "qamarin",
         "sexegypt",
         "egysex",
+        "egyptsex",
+        "sex4egypt",
+        "masrysex",
+        "3arabsex",
+        "sex3arab",
+        "arabysexy",
+        "xaraby",
+        "sexhd",
+        "sawa7",
+        "aflamk",
         "xxnx",
     )
 
